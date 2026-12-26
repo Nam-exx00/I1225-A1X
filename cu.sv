@@ -15,37 +15,28 @@
 */
 
 module NTI1225_A1X#(
-    parameter init = 0,
-    parameter vendor = 0, // (0 = unk)
-    parameter model = 0, // (0 = unk)
-    parameter std = 0, // (0 = unk)
+    parameter init = 1,
     parameter cnt = 8 // (0 = unk)
 )(
     // Basic
-    input clock, reset,
+    input clock, reset, exec,
 
     // Memory
     output reg req,
     input ack,
     output reg mode, // (0 = Read; 1 = Write)
-    output reg wid, // (0 = 8-Bit; 1 = 16-Bit; 2 = 32-Bit)
+    output reg [1:0] wid, // (0 = 8-Bit; 1 = 16-Bit; 2 = 32-Bit)
     output reg [31:0] addr,
     input [31:0] rd,
-    output reg [31:0] wd,
-
-    // System
-    output reg trig,
-    input done,
-    input reg [31:0] dat,
-
-    // Global Registers
-    output reg [31:0] val,
-    output reg [31:0] prm,
-    output reg [cnt-1:0][31:0] tmp
+    output reg [31:0] wd
 );
 
+    // Global Registers
+    reg [31:0] val;
+    reg [31:0] prm;
+    reg [cnt-1:0][31:0] tmp;
+
     // System Registers
-    reg exec;
     reg [7:0] inst;
 
     always @(posedge clock or negedge reset)
@@ -163,23 +154,24 @@ module NTI1225_A1X#(
                     wd <= prm;
                     req <= 1;
                 end
-                8'h13: begin // inf
-                    case (val)
-                        default: val <= 0; // unk
-                        16'h0000: val <= vendor; // vdr
-                        16'h0001: val <= model; // mdl
-                        16'h0002: val <= std; // std
-                        16'h0003: val <= 2; // fmt (0 = unk; 2 = NTI1225_A1X)
-                        16'h0004: val <= cnt; // cnt (0 = unk)
-                        16'h0005: val <= 1; // wrd
-                    endcase
+                8'h13: if ((req && ack) && (rd == prm)) begin // wit
+                    req <= 0;
                     exec <= 0;
+                end else begin
+                    mode <= 0; // Read
+                    wid <= 0;
+                    addr <= val;
+                    req <= 1;
                 end
-                8'h14: if (trig && done) begin // sys
-                    val <= dat;
-                    trig <= 0;
+                8'h14: if ((req && ack) && (rd == prm)) begin // wits
+                    req <= 0;
                     exec <= 0;
-                end else trig <= 1;
+                end else begin
+                    mode <= 0; // Read
+                    wid <= 1;
+                    addr <= val;
+                    req <= 1;
+                end
                 8'h15: if (req && ack) begin // ldw
                     val <= rd;
                     req <= 0;
@@ -200,7 +192,15 @@ module NTI1225_A1X#(
                     wd <= prm;
                     req <= 1;
                 end
-                default: exec <= 0;
+                8'h17: if ((req && ack) && (rd == prm)) begin // witw
+                    req <= 0;
+                    exec <= 0;
+                end else begin
+                    mode <= 0; // Read
+                    wid <= 2; // 32-Bit
+                    addr <= val;
+                    req <= 1;
+                end
             endcase
         endcase else if (req && ack) begin
             inst <= rd;
